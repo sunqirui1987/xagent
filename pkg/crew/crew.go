@@ -40,11 +40,7 @@ type Crew struct {
 	KnowledgeRetrieveLimit int
 	// InputFiles multimodal attachments prepended to every task user message (after text), crewai-files-style.
 	InputFiles []inputs.FileInput
-
-	// toolSchemaSeen tracks tool names already defined on Provider for this crew;
-	// used so multi-task Kickoff can call tools.Register repeatedly without ToolDef panics.
-	toolSchemaSeen map[string]struct{}
-	verbose        bool
+	verbose    bool
 }
 
 // Verbose enables console-style logging via task.start / task.end events.
@@ -60,6 +56,9 @@ func (c *Crew) Kickoff(ctx context.Context) (*CrewOutput, error) {
 	}
 	if c.Model == "" {
 		return nil, fmt.Errorf("xagent: Model is empty")
+	}
+	if err := llm.ValidateProviderCapabilities(c.Provider, c.Loop); err != nil {
+		return nil, fmt.Errorf("xagent: %w", err)
 	}
 	switch c.Process {
 	case "", Sequential:
@@ -99,9 +98,6 @@ func (c *Crew) kickoffTasks(ctx context.Context, manager *Agent) (*CrewOutput, e
 	hierarchical := manager != nil
 	if err := validateTaskContextOrder(c.Tasks); err != nil {
 		return nil, err
-	}
-	if c.toolSchemaSeen == nil {
-		c.toolSchemaSeen = make(map[string]struct{})
 	}
 	roster := agentsRoster(c)
 	var out CrewOutput
@@ -171,13 +167,15 @@ func (c *Crew) kickoffTasks(ctx context.Context, manager *Agent) (*CrewOutput, e
 		var handler llm.ToolHandler
 		if wantDeleg {
 			cfg := delegateWorkConfig{}
+			cfg.CrewFiles = append([]inputs.FileInput(nil), c.InputFiles...)
+			cfg.TaskFiles = append([]inputs.FileInput(nil), task.InputFiles...)
 			if hierarchical {
 				cfg.FixedRole = task.Agent.Role
 				cfg.FixedTask = buildUserMessage(task, ctxStr)
 			}
 			merged = append(merged, newDelegateWorkTool(c, &handler, peers, cfg))
 		}
-		_, handler, err = tools.Register(c.Provider, merged, c.toolSchemaSeen)
+		_, handler, err = tools.RegisterOnProvider(c.Provider, merged)
 		if err != nil {
 			return nil, err
 		}

@@ -14,10 +14,13 @@ import (
 // Provider is the subset of xai.Service required for agent tool loops.
 // Typically a *openai.Service from github.com/goplus/xai/spec/openai.
 type Provider interface {
+	Features() xai.Feature
 	Gen(ctx context.Context, params xai.ParamBuilder, opts xai.OptionBuilder) (xai.GenResponse, error)
 	GenStream(ctx context.Context, params xai.ParamBuilder, opts xai.OptionBuilder) iter.Seq2[xai.GenResponse, error]
 	Params() xai.ParamBuilder
 	Options() xai.OptionBuilder
+	Images() xai.ImageBuilder
+	Docs() xai.DocumentBuilder
 	UserMsg() xai.MsgBuilder
 	AssistantMsg() xai.MsgBuilder
 	ToolDef(name string) xai.Tool
@@ -43,6 +46,21 @@ type LoopConfig struct {
 	Stream bool
 	// AgentDisplayName is optional UI/log label for this loop (e.g. Chinese Role from crew.Agent).
 	AgentDisplayName string
+}
+
+// ValidateProviderCapabilities rejects providers that cannot satisfy the configured loop mode.
+func ValidateProviderCapabilities(p Provider, cfg LoopConfig) error {
+	if p == nil {
+		return errors.New("llm: provider is nil")
+	}
+	features := p.Features()
+	if features&xai.FeatureGen == 0 {
+		return errors.New("llm: provider does not support Gen")
+	}
+	if cfg.Stream && features&xai.FeatureGenStream == 0 {
+		return errors.New("llm: provider does not support GenStream")
+	}
+	return nil
 }
 
 // chatParams builds xai.ParamBuilder for one generation (shared by Gen and GenStream).

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -148,7 +149,7 @@ func BuildUserMessage(ctx context.Context, p llm.Provider, text string, crewFile
 	all := append(append([]FileInput(nil), crewFiles...), taskFiles...)
 	for _, f := range all {
 		var err error
-		mb, err = appendFileToMsg(ctx, mb, f)
+		mb, err = appendFileToMsg(ctx, p, mb, f)
 		if err != nil {
 			return nil, err
 		}
@@ -156,7 +157,7 @@ func BuildUserMessage(ctx context.Context, p llm.Provider, text string, crewFile
 	return mb, nil
 }
 
-func appendFileToMsg(ctx context.Context, mb xai.MsgBuilder, f FileInput) (xai.MsgBuilder, error) {
+func appendFileToMsg(ctx context.Context, p llm.Provider, mb xai.MsgBuilder, f FileInput) (xai.MsgBuilder, error) {
 	if f.Path == "" && f.URL == "" && len(f.Data) == 0 {
 		return mb, nil
 	}
@@ -185,6 +186,9 @@ func appendFileToMsg(ctx context.Context, mb xai.MsgBuilder, f FileInput) (xai.M
 		if f.URL != "" && strings.HasPrefix(f.URL, "http") {
 			return mb.ImageURL(im, f.URL), nil
 		}
+		if native, ok := nativeImageDataForProvider(p, im, attachmentDisplayName(f), b); ok {
+			return mb.Image(native), nil
+		}
 		dataURL := "data:" + string(im) + ";base64," + base64.StdEncoding.EncodeToString(b)
 		return mb.ImageURL(im, dataURL), nil
 	}
@@ -193,9 +197,65 @@ func appendFileToMsg(ctx context.Context, mb xai.MsgBuilder, f FileInput) (xai.M
 		if f.URL != "" && strings.HasPrefix(f.URL, "http") {
 			return mb.DocURL(xai.DocPDF, f.URL), nil
 		}
+		if native, ok := nativeDocDataForProvider(p, xai.DocPDF, attachmentDisplayName(f), b); ok {
+			return mb.Doc(native), nil
+		}
 		dataURL := "data:application/pdf;base64," + base64.StdEncoding.EncodeToString(b)
 		return mb.DocURL(xai.DocPDF, dataURL), nil
 	}
 
 	return nil, fmt.Errorf("inputs: unsupported MIME %q (supported: images, pdf, text/*)", mime)
+}
+
+func attachmentDisplayName(f FileInput) string {
+	label := f.Path
+	if label == "" {
+		label = f.URL
+	}
+	if label == "" {
+		return "inline"
+	}
+	base := filepath.Base(label)
+	if base == "." || base == string(filepath.Separator) || base == "" {
+		return label
+	}
+	return base
+}
+
+func nativeImageDataForProvider(p llm.Provider, mime xai.ImageType, displayName string, data []byte) (xai.ImageData, bool) {
+	if !supportsNativeBinaryParts(p) {
+		return nil, false
+	}
+	img := p.Images().FromBytes(mime, displayName, data)
+	return img, img != nil
+}
+
+func nativeDocDataForProvider(p llm.Provider, mime xai.DocumentType, displayName string, data []byte) (xai.DocumentData, bool) {
+	if !supportsNativeBinaryParts(p) {
+		return nil, false
+	}
+	doc := p.Docs().FromBytes(mime, displayName, data)
+	return doc, doc != nil
+}
+
+func supportsNativeBinaryParts(p llm.Provider) bool {
+	if p == nil {
+		return false
+	}
+	t := reflect.TypeOf(p)
+	if t == nil {
+		return false
+	}
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	switch t.PkgPath() + "." + t.Name() {
+	case "github.com/goplus/xai/spec/openai.Service",
+		"github.com/goplus/xai/spec/audio.Service",
+		"github.com/goplus/xai/spec/kling.Service",
+		"github.com/goplus/xai/spec/vidu.Service":
+		return false
+	default:
+		return true
+	}
 }

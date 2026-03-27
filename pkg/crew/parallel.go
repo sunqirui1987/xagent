@@ -25,14 +25,11 @@ func (c *Crew) kickoffParallel(ctx context.Context) (*CrewOutput, error) {
 	if err != nil {
 		return nil, err
 	}
-	if c.toolSchemaSeen == nil {
-		c.toolSchemaSeen = make(map[string]struct{})
-	}
 	merged, err := mergeTaskTools(c.Tasks)
 	if err != nil {
 		return nil, err
 	}
-	_, handler, err := tools.Register(c.Provider, merged, c.toolSchemaSeen)
+	_, handler, err := tools.RegisterOnProvider(c.Provider, merged)
 	if err != nil {
 		return nil, err
 	}

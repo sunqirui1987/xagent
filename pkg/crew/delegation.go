@@ -8,6 +8,7 @@ import (
 
 	xai "github.com/goplus/xai/spec"
 
+	"github.com/sunqirui1987/xagent/pkg/inputs"
 	"github.com/sunqirui1987/xagent/pkg/llm"
 	"github.com/sunqirui1987/xagent/pkg/tools"
 )
@@ -17,6 +18,8 @@ const delegateWorkToolName = "xagent_delegate_work"
 type delegateWorkConfig struct {
 	FixedRole string
 	FixedTask string
+	CrewFiles []inputs.FileInput
+	TaskFiles []inputs.FileInput
 }
 
 // delegationPeers returns agents the executor may delegate to for this task.
@@ -143,7 +146,12 @@ func newDelegateWorkTool(
 					user = ksec + "\n\n" + user
 				}
 			}
-			hist := []xai.MsgBuilder{c.Provider.UserMsg().Text(user)}
+			userMsg, buildErr := inputs.BuildUserMessage(ctx, c.Provider, user, cfg.CrewFiles, cfg.TaskFiles)
+			if buildErr != nil {
+				em, _ := json.Marshal(map[string]string{"error": buildErr.Error()})
+				return em, nil
+			}
+			hist := []xai.MsgBuilder{userMsg}
 			names := toolNamesForAgent(target)
 			raw, err := llm.RunToolLoop(ctx, c.Provider, lc, hist, names, h)
 			if err != nil {

@@ -5,11 +5,20 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
+	"sync"
 
 	xai "github.com/goplus/xai/spec"
 
 	"github.com/sunqirui1987/xagent/pkg/llm"
 )
+
+type providerToolState struct {
+	mu   sync.Mutex
+	seen map[string]struct{}
+}
+
+var providerToolStates sync.Map
 
 // Tool is a name, description, optional JSON Schema for arguments, and a Run handler.
 type Tool struct {
@@ -27,6 +36,20 @@ type Tool struct {
 // instead of ToolDef, so the same llm.Provider can be reused across multiple registration rounds (e.g. per-task crew steps).
 // The map is updated for every newly ToolDef'd name. Pass nil to always use ToolDef (single-shot registration).
 func Register(p llm.Provider, defs []Tool, schemaSeen map[string]struct{}) (names []string, handler llm.ToolHandler, err error) {
+	return registerWithSchemaSeen(p, defs, schemaSeen)
+}
+
+// RegisterOnProvider stores schema registration state with the provider identity,
+// so repeated crew runs on the same provider can safely redefine descriptions and handlers
+// without repeating ToolDef on already-defined names.
+func RegisterOnProvider(p llm.Provider, defs []Tool) (names []string, handler llm.ToolHandler, err error) {
+	state := providerToolStateFor(p)
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	return registerWithSchemaSeen(p, defs, state.seen)
+}
+
+func registerWithSchemaSeen(p llm.Provider, defs []Tool, schemaSeen map[string]struct{}) (names []string, handler llm.ToolHandler, err error) {
 	byName := make(map[string]Tool, len(defs))
 	for _, t := range defs {
 		if t.Name == "" {
@@ -60,6 +83,38 @@ func Register(p llm.Provider, defs []Tool, schemaSeen map[string]struct{}) (name
 		return t.Run(ctx, args)
 	}
 	return names, handler, nil
+}
+
+func providerToolStateFor(p llm.Provider) *providerToolState {
+	key := providerToolStateKey(p)
+	if key == "" {
+		return &providerToolState{seen: make(map[string]struct{})}
+	}
+	if state, ok := providerToolStates.Load(key); ok {
+		return state.(*providerToolState)
+	}
+	state := &providerToolState{seen: make(map[string]struct{})}
+	actual, _ := providerToolStates.LoadOrStore(key, state)
+	return actual.(*providerToolState)
+}
+
+func providerToolStateKey(p llm.Provider) string {
+	if p == nil {
+		return ""
+	}
+	v := reflect.ValueOf(p)
+	if !v.IsValid() {
+		return ""
+	}
+	if v.Kind() == reflect.Pointer && v.IsNil() {
+		return ""
+	}
+	switch v.Kind() {
+	case reflect.Pointer, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
+		return fmt.Sprintf("%T:%x", p, v.Pointer())
+	default:
+		return fmt.Sprintf("%T:%v", p, p)
+	}
 }
 
 func applyToolDef(p llm.Provider, name, description string, parameters json.RawMessage) {

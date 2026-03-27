@@ -73,6 +73,46 @@ func TestRegister_ReusesSchema(t *testing.T) {
 	}
 }
 
+func TestRegisterOnProvider_ReusesProviderScopedSchemaState(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	svc, err := openai.NewV1(ctx, "openai-v1:base=https://example.com/v1/&key=k")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := svc.(llm.Provider)
+
+	_, h1, err := tools.RegisterOnProvider(p, []tools.Tool{{
+		Name:        "shared_provider_tool",
+		Description: "first",
+		Run: func(context.Context, json.RawMessage) (json.RawMessage, error) {
+			return json.RawMessage(`"one"`), nil
+		},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw1, err := h1(ctx, "shared_provider_tool", json.RawMessage("{}"))
+	if err != nil || string(raw1) != `"one"` {
+		t.Fatalf("h1: %v %s", err, raw1)
+	}
+
+	_, h2, err := tools.RegisterOnProvider(p, []tools.Tool{{
+		Name:        "shared_provider_tool",
+		Description: "second",
+		Run: func(context.Context, json.RawMessage) (json.RawMessage, error) {
+			return json.RawMessage(`"two"`), nil
+		},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw2, err := h2(ctx, "shared_provider_tool", json.RawMessage("{}"))
+	if err != nil || string(raw2) != `"two"` {
+		t.Fatalf("h2: %v %s", err, raw2)
+	}
+}
+
 func TestRegister_WithParametersJSON(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -168,4 +208,3 @@ func TestRegister_Handler(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
-
