@@ -8,12 +8,11 @@
 
 ### 演示视频
 
-内嵌为 **MP4**（与 [`docs/readme.mov`](docs/readme.mov) 同源录屏，remux 为 `readme.mp4` 便于 `<video>` 播放）。在编辑器里预览 README、或静态页托管时，相对路径通常可直接播放；在 **GitHub / GitLab** 仓库主页若播放器为空，请打开仓库中的 [`docs/readme.mp4`](docs/readme.mp4) 文件页（常见托管商会提供内联预览），或对该文件使用 **Raw / Download** 直链在新标签页播放。
 
-<video controls playsinline preload="metadata" width="100%" style="max-width:720px">
-  <source src="docs/readme.mp4" type="video/mp4" />
-  当前环境无法内嵌播放，请打开 <a href="docs/readme.mp4"><code>docs/readme.mp4</code></a> 或 <a href="docs/readme.mov"><code>docs/readme.mov</code></a>。
-</video>
+https://github.com/user-attachments/assets/820264f1-ff23-47f7-a9f4-abd532c40246
+
+
+
 
 - 文档索引（`docs` 全文入口）：[`docs/README.md`](docs/README.md)
 - 包参考：[`docs/packages.md`](docs/packages.md)
